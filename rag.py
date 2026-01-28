@@ -1,3 +1,11 @@
+# /// script
+# requires-python = ">=3.14"
+# dependencies = [
+#     "marimo>=0.19.6",
+#     "pyzmq>=27.1.0",
+# ]
+# ///
+
 import marimo
 
 __generated_with = "0.19.6"
@@ -29,7 +37,13 @@ def _(mo):
     ```
     User Question → Search Your Data → Retrieve Relevant Chunks → Augment Prompt → LLM Generates Answer
     ```
+    """)
+    return
 
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
     ### What We'll Build Today
 
     In this tutorial, we'll build a complete RAG system that can answer questions about the DBSnapper documentation:
@@ -53,11 +67,36 @@ def _(mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
+    ### When NOT to Use RAG
+
+    RAG isn't always the answer. Consider alternatives when:
+
+    | Situation | Why RAG Might Not Fit | Alternative |
+    |-----------|----------------------|-------------|
+    | **Data fits in context** | If your entire knowledge base is <50K tokens, just include it all in the prompt | Long-context prompting |
+    | **Real-time data needed** | RAG retrieves from a static index; can't handle live data | API calls, function calling |
+    | **High accuracy required** | Retrieval can miss relevant info; generation can still hallucinate | Structured queries, traditional search |
+    | **Simple keyword matching** | Semantic search adds complexity; sometimes `ctrl+F` is enough | Full-text search (BM25, Elasticsearch) |
+    | **Highly structured data** | Tables, databases with clear schemas | SQL queries, GraphQL |
+
+    **RAG shines when:**
+    - Knowledge base is too large for context window
+    - Questions require synthesizing information from multiple sources
+    - You need grounded responses with source attribution
+    - Data changes frequently but not in real-time
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
     ## Setup
 
     First, load environment variables from `.env` file. Create a `.env` file in this directory with:
     ```
     OPENAI_API_KEY=sk-your-key-here
+    DOCS_PATH=/path/to/your/markdown/docs  # Optional: defaults to ./sample_docs
     ```
     """)
     return
@@ -65,9 +104,19 @@ def _(mo):
 
 @app.cell
 def _():
+    import os
+    from pathlib import Path
     from dotenv import load_dotenv
+
     load_dotenv()  # Load environment variables from .env file
-    return
+
+    # Configure your documents path here or via DOCS_PATH environment variable
+    DOCS_PATH = Path(os.environ.get("DOCS_PATH", "./sample_docs"))
+
+    print(f"DOCS_PATH: {DOCS_PATH}")
+    if not DOCS_PATH.exists():
+        print(f"  ⚠️  Path does not exist yet. Create it or set DOCS_PATH in .env")
+    return DOCS_PATH, Path, os
 
 
 @app.cell(hide_code=True)
@@ -90,7 +139,24 @@ def _(mo):
     llm keys set openai  # Enter your API key
     llm keys set anthropic  # Enter your API key
     ```
+    """)
+    return
 
+
+@app.cell
+def _():
+    import llm
+    embedding_string = 'Embeddings are fun!'
+    embedding_model = llm.get_embedding_model('3-small')
+    _vector = embedding_model.embed(embedding_string)
+    print('Dimensions:', len(_vector))
+    print(_vector[:100])
+    return embedding_string, llm
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
     ### Option 2: OpenAI Python SDK Directly
 
     You can also use the OpenAI SDK directly:
@@ -108,28 +174,15 @@ def _(mo):
     ```
 
     Both approaches work - `llm` is convenient for CLI usage and supports multiple providers, while the OpenAI SDK gives you direct access to all API features.
-
-    Let's try the `llm` approach first:
     """)
     return
 
 
 @app.cell
-def _():
-    import llm
-    embeddding_string = 'Embeddings are fun!'
-    embedding_model = llm.get_embedding_model('3-small')
-    _vector = embedding_model.embed(embeddding_string)
-    print('Dimensions:', len(_vector))
-    print(_vector[:100])
-    return embeddding_string, llm
-
-
-@app.cell
-def _(embeddding_string):
+def _(embedding_string):
     from openai import OpenAI
     client = OpenAI()
-    response = client.embeddings.create(model='text-embedding-3-small', input=embeddding_string)
+    response = client.embeddings.create(model='text-embedding-3-small', input=embedding_string)
     _vector = response.data[0].embedding
     print('Dimensions:', len(_vector))
     # print the dimension of the embedding vector
@@ -222,32 +275,34 @@ def _(mo):
     mo.md(r"""
     ### Why RAG Needs Both
 
-    ```
-    ┌─────────────────────────────────────────────────────────────┐
-    │                    RAG Pipeline                              │
-    ├─────────────────────────────────────────────────────────────┤
-    │                                                              │
-    │  User Question: "How do I create a snapshot?"               │
-    │       │                                                      │
-    │       ▼                                                      │
-    │  ┌─────────────────┐                                        │
-    │  │ EMBEDDING MODEL │  Small, fast, specialized for search   │
-    │  │ (22M params)    │  → Converts question to vector         │
-    │  └─────────────────┘                                        │
-    │       │                                                      │
-    │       ▼                                                      │
-    │  [ Vector Search ] → Retrieved chunks about snapshots       │
-    │       │                                                      │
-    │       ▼                                                      │
-    │  ┌─────────────────┐                                        │
-    │  │ FOUNDATION MODEL│  Large, powerful, generates answers    │
-    │  │ (7B-70B params) │  → Uses chunks to answer question      │
-    │  └─────────────────┘                                        │
-    │       │                                                      │
-    │       ▼                                                      │
-    │  Answer: "To create a snapshot, use the `snapshot` command" │
-    │                                                              │
-    └─────────────────────────────────────────────────────────────┘
+    ```mermaid
+    flowchart TB
+        Q[/"User Question:<br/>How do I create a snapshot?"/]
+
+        E["EMBEDDING MODEL<br/>22M params"]
+        E_note["Converts question to vector"]
+
+        VS[("Vector Search")]
+
+        F["FOUNDATION MODEL<br/>7B-70B params"]
+        F_note["Uses chunks to generate answer"]
+
+        A[/"Answer:<br/>To create a snapshot, use the snapshot command"/]
+
+        Q --> E
+        E -.- E_note
+        E --> VS
+        VS --> F
+        F -.- F_note
+        F --> A
+
+        style E fill:#c8e6c9,stroke:#2e7d32,stroke-width:2px,color:#1b5e20
+        style F fill:#bbdefb,stroke:#1565c0,stroke-width:2px,color:#0d47a1
+        style Q fill:#fff,stroke:#333,stroke-width:1px,color:#333
+        style A fill:#fff,stroke:#333,stroke-width:1px,color:#333
+        style VS fill:#fff,stroke:#333,stroke-width:1px,color:#333
+        style E_note fill:none,stroke:none,color:#2e7d32
+        style F_note fill:none,stroke:none,color:#1565c0
     ```
 
     Each model is specialized:
@@ -310,9 +365,7 @@ def _(mo):
 
     How do we determine if two vectors are "close"? We use **cosine similarity**, which measures the angle between vectors.
 
-    ```
-    cosine_similarity = cos(θ) = (A · B) / (||A|| × ||B||)
-    ```
+    $$\cos(\theta) = \frac{\mathbf{A} \cdot \mathbf{B}}{\|\mathbf{A}\| \times \|\mathbf{B}\|}$$
 
     ### Interpretation
     | Score | Meaning |
@@ -325,6 +378,207 @@ def _(mo):
 
     Let's compute similarity between all our sentences to see which cluster together:
     """)
+    return
+
+
+@app.cell
+def _():
+    import matplotlib.pyplot as plt
+    import numpy as np
+    from matplotlib.patches import Arc
+    _fig, _axes = plt.subplots(1, 3, figsize=(14, 4))
+
+    def plot_vectors_with_angle(ax, v1, v2, title, color1='steelblue', color2='coral'):
+        """Plot two vectors and show the angle between them."""
+        cos_sim = np.dot(v1, v2) / (np.linalg.norm(v1) * np.linalg.norm(v2))
+        angle_rad = np.arccos(np.clip(cos_sim, -1, 1))  # Calculate cosine similarity
+        angle_deg = np.degrees(angle_rad)
+        ax.annotate('', xy=v1, xytext=(0, 0), arrowprops=dict(arrowstyle='->', color=color1, lw=2.5))
+        ax.annotate('', xy=v2, xytext=(0, 0), arrowprops=dict(arrowstyle='->', color=color2, lw=2.5))
+        arc_radius = 0.3
+        angle1 = np.degrees(np.arctan2(v1[1], v1[0]))  # Plot vectors as arrows from origin
+        angle2 = np.degrees(np.arctan2(v2[1], v2[0]))
+        if angle1 > angle2:
+            angle1, angle2 = (angle2, angle1)
+        arc = Arc((0, 0), arc_radius * 2, arc_radius * 2, angle=0, theta1=angle1, theta2=angle2, color='gray', lw=1.5)
+        ax.add_patch(arc)
+        mid_angle = np.radians((angle1 + angle2) / 2)  # Draw angle arc
+        ax.text(0.45 * np.cos(mid_angle), 0.45 * np.sin(mid_angle), 'θ', fontsize=14, ha='center', va='center')
+        ax.text(v1[0] + 0.05, v1[1] + 0.08, 'A', fontsize=12, color=color1, fontweight='bold')
+        ax.text(v2[0] + 0.05, v2[1] + 0.08, 'B', fontsize=12, color=color2, fontweight='bold')
+        ax.set_xlim(-0.2, 1.3)
+        ax.set_ylim(-0.2, 1.3)
+        ax.set_aspect('equal')
+        ax.axhline(y=0, color='lightgray', lw=0.5)
+        ax.axvline(x=0, color='lightgray', lw=0.5)
+        ax.set_title(f'{title}\ncos(θ) = {cos_sim:.2f}', fontsize=12, fontweight='bold')
+        ax.set_xlabel('Dimension 1')  # Label the angle
+        ax.set_ylabel('Dimension 2')
+    v1 = np.array([1.0, 0.8])
+    v2 = np.array([0.9, 0.95])
+    plot_vectors_with_angle(_axes[0], v1 / np.linalg.norm(v1), v2 / np.linalg.norm(v2), 'Similar (small θ)')
+    v1 = np.array([1.0, 0.3])  # Labels for vectors
+    v2 = np.array([0.4, 1.0])
+    plot_vectors_with_angle(_axes[1], v1 / np.linalg.norm(v1), v2 / np.linalg.norm(v2), 'Somewhat related')
+    v1 = np.array([1.0, 0.1])
+    v2 = np.array([0.1, 1.0])
+    plot_vectors_with_angle(_axes[2], v1 / np.linalg.norm(v1), v2 / np.linalg.norm(v2), 'Unrelated (θ ≈ 90°)')
+    plt.suptitle('Cosine Similarity: Measuring the Angle Between Vectors', fontsize=14, fontweight='bold', y=1.02)
+    plt.tight_layout()
+    plt.show()
+    print('Key insight: Cosine similarity measures the ANGLE, not the magnitude.')
+    print('• Parallel vectors (θ=0°) → cos(θ)=1.0 (identical direction)')
+    print('• Perpendicular vectors (θ=90°) → cos(θ)=0.0 (unrelated)')
+    # Example 1: Very similar vectors (small angle)
+    # Example 2: Somewhat related (medium angle)  
+    # Example 3: Unrelated (large angle, ~90 degrees)
+    print('• Opposite vectors (θ=180°) → cos(θ)=-1.0 (opposite meaning)')
+    return np, plt
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### Scaling to N Dimensions
+
+    The 2D visualization above is intuitive, but our embeddings live in **384 dimensions**. How does cosine similarity work in such high-dimensional spaces?
+
+    #### The Math Generalizes Perfectly
+
+    The formula remains the same regardless of dimensions:
+
+    $$\cos(\theta) = \frac{\mathbf{A} \cdot \mathbf{B}}{\|\mathbf{A}\| \times \|\mathbf{B}\|} = \frac{a_1b_1 + a_2b_2 + \ldots + a_nb_n}{\sqrt{a_1^2 + a_2^2 + \ldots + a_n^2} \times \sqrt{b_1^2 + b_2^2 + \ldots + b_n^2}}$$
+
+    | Dimensions | Dot Product | Magnitude |
+    |------------|-------------|-----------|
+    | 2D | $a_1b_1 + a_2b_2$ | $\sqrt{a_1^2 + a_2^2}$ |
+    | 3D | $a_1b_1 + a_2b_2 + a_3b_3$ | $\sqrt{a_1^2 + a_2^2 + a_3^2}$ |
+    | 384D | $\sum_i a_i b_i$ | $\sqrt{\sum_i a_i^2}$ |
+
+    #### Why High Dimensions Are Powerful
+
+    In 2D, you can only encode limited relationships. In 384D:
+    - Each dimension can capture a different aspect of meaning
+    - "cat" might be high on dimensions for [furry, pet, small, mammal, ...]
+    - "database" might be high on dimensions for [technical, storage, digital, ...]
+    - The angle between them reflects how many semantic features they share
+
+    #### The Curse of Dimensionality (and why it's okay)
+
+    In very high dimensions, random vectors tend to be nearly orthogonal ($\cos \approx 0$). This is actually helpful for embeddings:
+    - Unrelated concepts naturally spread out
+    - Similar concepts must actively "align" across many dimensions to achieve high similarity
+    - This makes similarity scores more meaningful
+    """)
+    return
+
+
+@app.cell
+def _(model, np):
+    # Demonstrate cosine similarity across dimensions with real embeddings
+
+    # Get embeddings for semantically similar and dissimilar sentences
+    similar_pair = ["The cat sat on the mat", "A kitten rested on the rug"]
+    dissimilar_pair = ["The cat sat on the mat", "Python is a programming language"]
+
+    emb_similar = model.encode(similar_pair)
+    emb_dissimilar = model.encode(dissimilar_pair)
+
+    def cosine_sim_manual(a, b):
+        """Calculate cosine similarity step by step."""
+        dot_product = np.dot(a, b)
+        magnitude_a = np.linalg.norm(a)
+        magnitude_b = np.linalg.norm(b)
+        return dot_product / (magnitude_a * magnitude_b)
+
+    def analyze_similarity(emb1, emb2, label1, label2):
+        """Show how cosine similarity converges as dimensions increase."""
+        # Full 384D similarity
+        full_sim = cosine_sim_manual(emb1, emb2)
+
+        # Show similarity using only first N dimensions
+        dims_to_test = [2, 10, 50, 100, 200, 384]
+
+        print(f"Comparing: '{label1}' vs '{label2}'")
+        print(f"{'─' * 65}")
+        print(f"{'Dimensions':<12} {'Cosine Sim':<14} {'Δ from Final':<14} {'Converged?':<12}")
+        print(f"{'─' * 65}")
+
+        for d in dims_to_test:
+            partial_sim = cosine_sim_manual(emb1[:d], emb2[:d])
+            delta = partial_sim - full_sim
+            converged = "✓" if abs(delta) < 0.05 else ""
+            marker = " ← final" if d == 384 else ""
+            print(f"{d:<12} {partial_sim:<14.4f} {delta:>+13.4f}  {converged:<6}{marker}")
+
+        return full_sim
+
+    print("=" * 65)
+    print("SIMILAR SENTENCES")
+    print("=" * 65)
+    sim1 = analyze_similarity(emb_similar[0], emb_similar[1], 
+                              similar_pair[0], similar_pair[1])
+
+    print("\n" + "=" * 65)
+    print("DISSIMILAR SENTENCES")
+    print("=" * 65)
+    sim2 = analyze_similarity(emb_dissimilar[0], emb_dissimilar[1],
+                              dissimilar_pair[0], dissimilar_pair[1])
+
+    print(f"\n{'─' * 65}")
+    print(f"Summary: Similar pair = {sim1:.4f}, Dissimilar pair = {sim2:.4f}")
+    print(f"The gap ({sim1 - sim2:.4f}) shows how well embeddings separate meaning!")
+    print(f"\nKey insight: With few dimensions, similarity is unstable.")
+    print(f"As dimensions increase, the value converges to the true similarity.")
+    return cosine_sim_manual, emb_dissimilar, emb_similar
+
+
+@app.cell
+def _(cosine_sim_manual, emb_dissimilar, emb_similar, plt):
+    # Visualize how similarity stabilizes as dimensions increase
+    _fig, _axes = plt.subplots(1, 2, figsize=(14, 5))
+    dims = list(range(1, 385))
+    sim_similar = [cosine_sim_manual(emb_similar[0][:d], emb_similar[1][:d]) for d in dims]
+    # Calculate similarity at each dimension count
+    sim_dissimilar = [cosine_sim_manual(emb_dissimilar[0][:d], emb_dissimilar[1][:d]) for d in dims]
+    ax1 = _axes[0]
+    ax1.plot(dims, sim_similar, label='"cat on mat" vs "kitten on rug"', color='forestgreen', lw=2)
+    ax1.plot(dims, sim_dissimilar, label='"cat on mat" vs "Python language"', color='crimson', lw=2)
+    # Left plot: Similarity vs Dimensions
+    ax1.axhline(y=sim_similar[-1], color='forestgreen', linestyle='--', alpha=0.5)
+    ax1.axhline(y=sim_dissimilar[-1], color='crimson', linestyle='--', alpha=0.5)
+    ax1.fill_between(dims, sim_similar, sim_dissimilar, alpha=0.1, color='gray')
+    ax1.set_xlabel('Number of Dimensions Used', fontsize=11)
+    ax1.set_ylabel('Cosine Similarity', fontsize=11)
+    ax1.set_title('Similarity Stabilizes as Dimensions Increase', fontsize=12, fontweight='bold')
+    ax1.legend(loc='right', fontsize=9)
+    ax1.set_xlim(1, 384)
+    ax1.set_ylim(-0.2, 1.0)
+    ax1.grid(True, alpha=0.3)
+    ax1.annotate('Gap = semantic\ndifference', xy=(300, (sim_similar[-1] + sim_dissimilar[-1]) / 2), fontsize=10, ha='center', color='gray')
+    ax2 = _axes[1]
+    contrib_similar = emb_similar[0] * emb_similar[1]
+    contrib_dissimilar = emb_dissimilar[0] * emb_dissimilar[1]
+    # Add annotation
+    n_show = 50
+    x = range(n_show)
+    width = 0.35
+    # Right plot: Distribution of dimension contributions
+    ax2.bar([_i - width / 2 for _i in x], contrib_similar[:n_show], width, label='Similar pair', color='forestgreen', alpha=0.7)
+    ax2.bar([_i + width / 2 for _i in x], contrib_dissimilar[:n_show], width, label='Dissimilar pair', color='crimson', alpha=0.7)
+    # Calculate per-dimension contribution to dot product
+    ax2.axhline(y=0, color='black', lw=0.5)
+    ax2.set_xlabel('Dimension Index', fontsize=11)
+    ax2.set_ylabel('Contribution to Dot Product (aᵢ × bᵢ)', fontsize=11)
+    # Show first 50 dimensions for readability
+    ax2.set_title('Per-Dimension Contributions (first 50 dims)', fontsize=12, fontweight='bold')
+    ax2.legend(fontsize=9)
+    ax2.set_xlim(-1, n_show)
+    ax2.grid(True, alpha=0.3, axis='y')
+    plt.tight_layout()
+    plt.show()
+    print('Left: Similarity converges as more dimensions contribute to the calculation.')
+    print('Right: Each dimension adds/subtracts from the total - similar sentences align on more dimensions.')
     return
 
 
@@ -362,21 +616,14 @@ def _(mo):
 def _(embeddings, sentences):
     import umap
     import plotly.express as px
-
-    # Reduce 384 dimensions → 2 dimensions
     reducer = umap.UMAP(n_components=2, random_state=42, n_neighbors=3, min_dist=0.1)
+    # Reduce 384 dimensions → 2 dimensions
     embeddings_2d = reducer.fit_transform(embeddings)
-
+    _fig = px.scatter(x=embeddings_2d[:, 0], y=embeddings_2d[:, 1], text=sentences, title='Sentence Embeddings in 2D Space')
+    _fig.update_traces(textposition='top center', marker=dict(size=12))
     # Create interactive plot
-    fig = px.scatter(
-        x=embeddings_2d[:, 0],
-        y=embeddings_2d[:, 1],
-        text=sentences,
-        title="Sentence Embeddings in 2D Space"
-    )
-    fig.update_traces(textposition="top center", marker=dict(size=12))
-    fig.update_layout(height=500, showlegend=False)
-    fig.show()
+    _fig.update_layout(height=500, showlegend=False)
+    _fig.show()
     return
 
 
@@ -585,9 +832,10 @@ def _(mo):
 
 
 @app.cell
-def _():
-    from pathlib import Path
-    DOCS_PATH = Path('/Users/joescharf/app/dbsnapper/docs/docs')
+def _(DOCS_PATH):
+    # DOCS_PATH was configured in Setup section above
+    if not DOCS_PATH.exists():
+        raise FileNotFoundError(f'Documents path not found: {DOCS_PATH}\nPlease either:\n  1. Set DOCS_PATH in your .env file\n  2. Create a ./sample_docs folder with some .md files\n  3. Update DOCS_PATH in the Setup cell')
 
     def load_markdown_files(docs_path):
         """Load all markdown files from a directory."""
@@ -597,12 +845,12 @@ def _():
             documents.append({'content': content, 'path': str(md_file), 'filename': md_file.name, 'relative_path': str(md_file.relative_to(docs_path))})
         return documents
     docs = load_markdown_files(DOCS_PATH)
-    print(f'Loaded {len(docs)} documents')  # Store document with metadata
+    print(f'Loaded {len(docs)} documents from: {DOCS_PATH}')
     print(f'\nSample document paths:')
     for _doc in docs[:5]:
     # Load all docs
-        print(f"  - {_doc['relative_path']}")
-    return Path, docs
+        print(f"  - {_doc['relative_path']}")  # Store document with metadata
+    return (docs,)
 
 
 @app.cell
@@ -644,9 +892,20 @@ def _(mo):
     Smaller chunks = more precise matches. Instead of retrieving an entire page, we get just the relevant paragraph.
 
     ### The Solution: Chunking with Overlap
-    - Split into ~500 character chunks
-    - Use 50 char overlap to preserve context at boundaries
-    - Each chunk gets its own embedding
+
+    We'll use **~500 characters** with **50 character overlap**. Here's why:
+
+    | Parameter | Value | Rationale |
+    |-----------|-------|-----------|
+    | **Chunk size** | 500 chars | ~100-125 tokens. Small enough for precise retrieval, large enough to contain a complete thought. Most embedding models were trained on passages of similar length. |
+    | **Overlap** | 50 chars | ~10% overlap preserves context at boundaries. Prevents cutting off important information mid-sentence. |
+
+    **Tuning guidelines:**
+    - **Smaller chunks (200-300)**: Better for Q&A with specific facts, worse for complex topics
+    - **Larger chunks (800-1000)**: Better context, but "blurrier" embeddings and lower precision
+    - **More overlap (100+)**: Safer for preserving context, but creates more chunks to store/search
+
+    There's no universal "right" answer - these values work well for documentation. For code, legal docs, or scientific papers, you might need different strategies.
     """)
     return
 
@@ -657,17 +916,17 @@ def _(docs):
         """Split text into overlapping chunks."""
         chunks = []
         start = 0
-    
+
         while start < len(text):
             end = start + chunk_size
             chunk = text[start:end]
-        
+
             # Don't create tiny chunks at the end
             if len(chunk) >= overlap or start == 0:
                 chunks.append(chunk)
-        
+
             start = end - overlap  # Overlap with previous chunk
-    
+
         return chunks
 
     # Test on a sample
@@ -680,6 +939,42 @@ def _(docs):
     print(f"\nFirst chunk preview:\n{sample_chunks[0][:200]}...")
     print(f"\nSecond chunk preview:\n{sample_chunks[1][:200]}...")
     return sample_chunks, sample_doc
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### Aside: Understanding Tokens vs Characters
+
+    We've been chunking by characters, but LLMs think in **tokens**. Why does this matter?
+
+    ```
+    "Hello, world!"
+    → Characters: 13
+    → Tokens: 4 (["Hello", ",", " world", "!"])
+    ```
+
+    **Rule of thumb**: 1 token ≈ 4 characters (for English text)
+
+    So our 500-character chunks are roughly **100-125 tokens** - a reasonable size for most embedding models and well under context limits.
+
+    **When token counting matters:**
+    - Building prompts that approach context limits
+    - Cost estimation (API charges per token)
+    - Ensuring retrieved context fits in the LLM's window
+
+    ```python
+    # Example: Count tokens with tiktoken (OpenAI's tokenizer)
+    # pip install tiktoken
+    import tiktoken
+    enc = tiktoken.encoding_for_model("gpt-4")
+    tokens = enc.encode("Your text here")
+    print(f"Token count: {len(tokens)}")
+    ```
+
+    For this tutorial, character-based chunking is simpler and works fine. Production systems often use token-based chunking for precision.
+    """)
+    return
 
 
 @app.cell(hide_code=True)
@@ -760,8 +1055,7 @@ def _(mo):
 
 
 @app.cell
-def _(all_chunks, client_1, model):
-    import numpy as np
+def _(all_chunks, client_1, model, np):
     import time
     try:
         client_1.delete_collection('dbsnapper_docs')
@@ -786,7 +1080,7 @@ def _(all_chunks, client_1, model):
     print(f'Done! Total embeddings: {len(chunk_embeddings)}')
     docs_collection.add(ids=[c['id'] for c in all_chunks], documents=chunk_texts, embeddings=chunk_embeddings.tolist(), metadatas=[c['metadata'] for c in all_chunks])
     print(f'Indexed {docs_collection.count()} chunks')
-    return chunk_embeddings, docs_collection, np
+    return chunk_embeddings, docs_collection
 
 
 @app.cell(hide_code=True)
@@ -813,10 +1107,10 @@ def _(mo):
 @app.cell
 def _(docs_collection, model):
     def search_docs(query, n_results=5):
-        """**** Search DBSnapper docs. ****"""
+        """Search DBSnapper docs using semantic similarity."""
         query_embedding = model.encode([query]).tolist()
         results = docs_collection.query(query_embeddings=query_embedding, n_results=n_results, include=['documents', 'distances', 'metadatas'])
-        print(f"------> Query: '{query}'\n")
+        print(f"Query: '{query}'\n")
         for _i, (_doc, dist, meta) in enumerate(zip(results['documents'][0], results['distances'][0], results['metadatas'][0])):
             print(f"{_i + 1}. [{dist:.3f}] {meta['source']}")
             print(f'   {_doc[:150]}...\n')
@@ -857,36 +1151,36 @@ def _(mo):
 
     Here's where it all comes together:
 
+    ```mermaid
+    flowchart TB
+        Q["User Question"]
+
+        E["Embed Query"]
+        S["Search ChromaDB"]
+        R["Retrieve Chunks"]
+
+        B["Build Prompt"]
+        L["LLM Generate"]
+
+        A["Answer"]
+
+        Q --> E
+        E --> S
+        S --> R
+        R --> B
+        B --> L
+        L --> A
+
+        style Q fill:#fff,stroke:#333,color:#333
+        style E fill:#c8e6c9,stroke:#2e7d32,color:#1b5e20
+        style S fill:#c8e6c9,stroke:#2e7d32,color:#1b5e20
+        style R fill:#c8e6c9,stroke:#2e7d32,color:#1b5e20
+        style B fill:#bbdefb,stroke:#1565c0,color:#0d47a1
+        style L fill:#bbdefb,stroke:#1565c0,color:#0d47a1
+        style A fill:#fff,stroke:#333,color:#333
     ```
-    ┌─────────────────────────────────────────────────────────────────┐
-    │                        RAG Pipeline                              │
-    ├─────────────────────────────────────────────────────────────────┤
-    │                                                                  │
-    │  User Question                                                   │
-    │       │                                                          │
-    │       ▼                                                          │
-    │  ┌─────────────┐    ┌─────────────┐    ┌─────────────┐          │
-    │  │   Embed     │───▶│   Search    │───▶│  Retrieve   │          │
-    │  │   Query     │    │  ChromaDB   │    │   Chunks    │          │
-    │  └─────────────┘    └─────────────┘    └─────────────┘          │
-    │                                              │                   │
-    │                                              ▼                   │
-    │                                        ┌─────────────┐          │
-    │                                        │   Build     │          │
-    │                                        │   Prompt    │          │
-    │                                        └─────────────┘          │
-    │                                              │                   │
-    │                                              ▼                   │
-    │                                        ┌─────────────┐          │
-    │                                        │    LLM      │          │
-    │                                        │  Generate   │          │
-    │                                        └─────────────┘          │
-    │                                              │                   │
-    │                                              ▼                   │
-    │                                         Answer                   │
-    │                                                                  │
-    └─────────────────────────────────────────────────────────────────┘
-    ```
+
+    **Green = Retrieval** | **Blue = Generation**
 
     ### The RAG Prompt Pattern
 
@@ -1048,6 +1342,72 @@ def _(docs_collection, model):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
+    ## Evaluating RAG Quality
+
+    Debugging individual queries is useful, but how do you know if your RAG system is actually *good*? You need systematic evaluation.
+
+    ### The Two Components to Evaluate
+
+    | Component | Question | Metrics |
+    |-----------|----------|---------|
+    | **Retrieval** | Did we find the right chunks? | Precision@k, Recall@k, MRR |
+    | **Generation** | Did the LLM give a correct answer? | Manual review, LLM-as-judge |
+
+    ### Simple Retrieval Evaluation
+
+    Create a test set of questions with known relevant documents:
+
+    ```python
+    # Example test set
+    test_cases = [
+        {
+            "question": "How do I create a snapshot?",
+            "relevant_sources": ["snapshots/create.md", "getting-started.md"]
+        },
+        {
+            "question": "What databases are supported?",
+            "relevant_sources": ["configuration/databases.md"]
+        }
+    ]
+
+    def evaluate_retrieval(test_cases, n_results=5):
+        \"\"\"Calculate what percentage of relevant docs we retrieve.\"\"\"
+        hits = 0
+        total = 0
+
+        for case in test_cases:
+            results = docs_collection.query(
+                query_embeddings=model.encode([case["question"]]).tolist(),
+                n_results=n_results,
+                include=["metadatas"]
+            )
+            retrieved = [m["source"] for m in results["metadatas"][0]]
+
+            for relevant in case["relevant_sources"]:
+                total += 1
+                if any(relevant in r for r in retrieved):
+                    hits += 1
+
+        return hits / total if total > 0 else 0
+
+    # recall = evaluate_retrieval(test_cases)
+    # print(f"Recall@5: {recall:.1%}")
+    ```
+
+    ### Key Metrics Explained
+
+    - **Recall@k**: Of all relevant docs, what fraction did we retrieve in the top k?
+    - **Precision@k**: Of the k docs retrieved, what fraction were relevant?
+    - **MRR (Mean Reciprocal Rank)**: How high did the first relevant doc appear? (1/rank, averaged)
+
+    **Start simple**: Even checking 10-20 test cases manually can reveal major issues. Scale up evaluation as your system matures.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
     ---
 
     # Bonus: ChromaDB Internals
@@ -1119,9 +1479,7 @@ def _(mo):
 
 
 @app.cell
-def _():
-    import os
-
+def _(os):
     def show_tree(path, prefix=''):
         """Show directory structure."""
         entries = sorted(os.listdir(path))
@@ -1133,7 +1491,7 @@ def _():
                 show_tree(full_path, prefix + ('    ' if is_last else '│   '))
     print('ChromaDB storage structure:')
     show_tree('./chroma_db')
-    return (os,)
+    return
 
 
 @app.cell
@@ -1181,22 +1539,29 @@ def _(sqlite3):
 def _(os):
     # Look at the binary files storing the vectors
     import struct
-    vector_dir = './chroma_db/ce1d1f35-9254-49cc-955f-8991e137f2d2'
-    data_file = os.path.join(vector_dir, 'data_level0.bin')
-    file_size = os.path.getsize(data_file)
-    # Check the vector storage size
-    embedding_dim = 384
-    bytes_per_float = 4
-    print(f'Vector data file size: {file_size:,} bytes')
-    print(f'Estimated vectors: ~{file_size // (embedding_dim * bytes_per_float)}')
-    with open(data_file, 'rb') as f:
-        f.seek(16)
-        raw = f.read(40)
-    # Each vector = 384 floats * 4 bytes = 1536 bytes (plus some overhead)
-        floats = struct.unpack('10f', raw)
-        print(f'\nFirst 10 floats from first vector:')
-    # Read first few floats to see actual vector data
-        print([f'{x:.4f}' for x in floats])  # Skip HNSW header, read some floats  # Skip header  # Read 10 floats
+    chroma_path = './chroma_db'
+    collection_dirs = [d for d in os.listdir(chroma_path) if os.path.isdir(os.path.join(chroma_path, d)) and d != '__pycache__']
+    if not collection_dirs:
+    # Find the collection directory dynamically (it's a UUID)
+        print('No collection directories found. Run the persistence cell first.')
+    else:
+        vector_dir = os.path.join(chroma_path, collection_dirs[0])
+        data_file = os.path.join(vector_dir, 'data_level0.bin')
+        if os.path.exists(data_file):
+            file_size = os.path.getsize(data_file)
+            embedding_dim = 384
+            bytes_per_float = 4
+            print(f'Collection directory: {collection_dirs[0]}')
+            print(f'Vector data file size: {file_size:,} bytes')
+            print(f'Estimated vectors: ~{file_size // (embedding_dim * bytes_per_float)}')
+            with open(data_file, 'rb') as f:
+                f.seek(16)
+                raw = f.read(40)
+                floats = struct.unpack('10f', raw)
+                print(f'\nFirst 10 floats from first vector:')
+                print([f'{x:.4f}' for x in floats])  # Each vector = 384 floats * 4 bytes = 1536 bytes (plus some overhead)
+        else:
+            print(f'Vector data file not found at: {data_file}')  # Read first few floats to see actual vector data  # Skip HNSW header, read some floats  # Skip header  # Read 10 floats
     return
 
 
@@ -1290,28 +1655,21 @@ def _(mo):
 
     You've built a complete RAG system from scratch:
 
-    ```
-    User Question
-         │
-         ▼
-    ┌─────────────────┐
-    │ 1. EMBED        │  Text → 384D vector (Sentence Transformers)
-    └─────────────────┘
-         │
-         ▼
-    ┌─────────────────┐
-    │ 2. RETRIEVE     │  Find similar chunks (ChromaDB + HNSW)
-    └─────────────────┘
-         │
-         ▼
-    ┌─────────────────┐
-    │ 3. AUGMENT      │  Build prompt with context
-    └─────────────────┘
-         │
-         ▼
-    ┌─────────────────┐
-    │ 4. GENERATE     │  LLM produces grounded answer
-    └─────────────────┘
+    ```mermaid
+    flowchart TB
+        Q["User Question"]
+        E["1. EMBED — Text to 384D vector"]
+        R["2. RETRIEVE — Find similar chunks via HNSW"]
+        A["3. AUGMENT — Build prompt with context"]
+        G["4. GENERATE — LLM produces answer"]
+
+        Q --> E --> R --> A --> G
+
+        style E fill:#c8e6c9,stroke:#2e7d32,color:#1b5e20
+        style R fill:#bbdefb,stroke:#1565c0,color:#0d47a1
+        style A fill:#fff3e0,stroke:#e65100,color:#bf360c
+        style G fill:#e1bee7,stroke:#7b1fa2,color:#4a148c
+        style Q fill:#fff,stroke:#333,color:#333
     ```
 
     ## Key Takeaways
@@ -1342,11 +1700,10 @@ def _(mo):
 
     ---
 
-    **Happy building!** 🚀
+    **Happy building!**
     """)
     return
 
 
 if __name__ == "__main__":
     app.run()
-
