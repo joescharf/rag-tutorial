@@ -6,15 +6,19 @@ readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "chromadb>=1.4.1",
+    "ipywidgets>=8.1.8",
+    "jupyterlab-widgets>=3.0.16",
     "langchain-text-splitters>=1.1.0",
     "llm>=0.28",
     "llvmlite>=0.46.0",
     "nbformat>=5.10.4",
     "numba>=0.63.1",
+    "openai>=2.15.0",
     "pandas>=3.0.0",
     "plotly>=6.5.2",
     "pynndescent>=0.6.0",
     "sentence-transformers>=5.2.2",
+    "tqdm>=4.67.1",
     "umap-learn>=0.5.11",
 ]
 
