@@ -10,3 +10,6 @@ wheels/
 .venv
 .env
 output/
+
+# Added by ggshield
+.cache_ggshield
