@@ -82,7 +82,7 @@ The RAG pipeline is also available as a command-line tool and Python library.
 ### Index documents
 
 ```bash
-uv run rag index --docs-path /path/to/your/docs
+uv run rag-tutorial index --docs-path /path/to/your/docs
 ```
 
 Options:
@@ -95,7 +95,7 @@ Options:
 ### Query
 
 ```bash
-uv run rag query "How do I create a database snapshot?"
+uv run rag-tutorial query "How do I create a database snapshot?"
 ```
 
 Options:

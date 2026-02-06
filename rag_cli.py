@@ -38,7 +38,7 @@ def cmd_query(args):
 
 def main():
     parser = argparse.ArgumentParser(
-        prog="rag",
+        prog="rag-tutorial",
         description="RAG Pipeline - Index documents and query them with LLMs",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)

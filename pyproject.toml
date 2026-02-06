@@ -1,5 +1,5 @@
 [project]
-name = "rag"
+name = "rag-tutorial"
 version = "0.1.0"
 description = "A hands-on tutorial for building a RAG (Retrieval-Augmented Generation) system from scratch"
 readme = "README.md"
@@ -30,7 +30,7 @@ dependencies = [
 ]
 
 [project.scripts]
-rag = "rag_cli:main"
+rag-tutorial = "rag_cli:main"
 
 [build-system]
 requires = ["hatchling"]
