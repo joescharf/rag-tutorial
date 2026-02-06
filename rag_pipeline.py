@@ -72,12 +72,14 @@ def load_files(base_path: Path, file_patterns: tuple[str, ...]) -> list[dict]:
                 continue
             if not content.strip():
                 continue
-            documents.append({
-                "content": content,
-                "path": str(filepath),
-                "filename": filepath.name,
-                "relative_path": str(filepath.relative_to(base_path)),
-            })
+            documents.append(
+                {
+                    "content": content,
+                    "path": str(filepath),
+                    "filename": filepath.name,
+                    "relative_path": str(filepath.relative_to(base_path)),
+                }
+            )
     return documents
 
 
@@ -93,15 +95,17 @@ def chunk_documents(
         chunks = splitter.split_text(doc["content"])
         for i, chunk in enumerate(chunks):
             safe_id = doc["relative_path"].replace("/", "_").replace(".", "_")
-            all_chunks.append({
-                "id": f"{safe_id}_{i}",
-                "content": chunk,
-                "metadata": {
-                    "source": doc["relative_path"],
-                    "filename": doc["filename"],
-                    "chunk_index": i,
-                },
-            })
+            all_chunks.append(
+                {
+                    "id": f"{safe_id}_{i}",
+                    "content": chunk,
+                    "metadata": {
+                        "source": doc["relative_path"],
+                        "filename": doc["filename"],
+                        "chunk_index": i,
+                    },
+                }
+            )
     return all_chunks
 
 
@@ -145,9 +149,7 @@ def index_documents(config: RAGConfig) -> int:
         print(f"  Embedding with custom model: {config.embedding_model}")
         st_model = SentenceTransformer(config.embedding_model)
         all_embeddings = []
-        for i in tqdm(
-            range(0, len(chunk_texts), config.batch_size), desc="Embedding"
-        ):
+        for i in tqdm(range(0, len(chunk_texts), config.batch_size), desc="Embedding"):
             batch = chunk_texts[i : i + config.batch_size]
             all_embeddings.append(st_model.encode(batch))
         chunk_embeddings = np.vstack(all_embeddings)
