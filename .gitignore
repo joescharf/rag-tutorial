@@ -9,5 +9,4 @@ wheels/
 # Virtual environments
 .venv
 .env
-chroma_db/
-__marimo__/session/rag.py.json
+output/

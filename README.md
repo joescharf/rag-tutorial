@@ -75,6 +75,64 @@ jupyter lab rag.ipynb
 marimo edit rag.py
 ```
 
+## CLI Usage
+
+The RAG pipeline is also available as a command-line tool and Python library.
+
+### Index documents
+
+```bash
+uv run rag index --docs-path /path/to/your/docs
+```
+
+Options:
+- `--docs-path` — path to documents directory (or set `DOCS_PATH` env var)
+- `--collection` — ChromaDB collection name (default: `rag_docs`)
+- `--chroma-db-path` — ChromaDB storage path (default: `./chroma_db`)
+- `--chunk-size` — chunk size in characters (default: 500)
+- `--chunk-overlap` — chunk overlap in characters (default: 50)
+
+### Query
+
+```bash
+uv run rag query "How do I create a database snapshot?"
+```
+
+Options:
+- `--model` — LLM model name (default: `gpt-4o-mini`)
+- `--n-chunks` — number of chunks to retrieve (default: 5)
+- `--collection` — ChromaDB collection name (default: `rag_docs`)
+- `--chroma-db-path` — ChromaDB storage path (default: `./chroma_db`)
+
+### Library usage
+
+```python
+from rag_pipeline import config_from_env, index_documents, rag_query
+
+# Index
+config = config_from_env(docs_path="/path/to/docs")
+index_documents(config)
+
+# Query
+result = rag_query("How do I create a snapshot?", config)
+print(result["answer"])
+print(result["sources"])
+```
+
+### Configuration
+
+All settings can be provided via CLI flags, environment variables, or `.env` file. CLI flags take highest precedence.
+
+| CLI Flag | Env Var | Default |
+|----------|---------|---------|
+| `--docs-path` | `DOCS_PATH` | — |
+| `--collection` | `COLLECTION_NAME` | `rag_docs` |
+| `--chroma-db-path` | `CHROMA_DB_PATH` | `./chroma_db` |
+| `--chunk-size` | `CHUNK_SIZE` | `500` |
+| `--chunk-overlap` | `CHUNK_OVERLAP` | `50` |
+| `--model` | `LLM_MODEL` | `gpt-4o-mini` |
+| `--n-chunks` | `N_CHUNKS` | `5` |
+
 ## Tutorial Structure
 
 | Section | Topics |

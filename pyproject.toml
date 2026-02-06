@@ -15,22 +15,32 @@ dependencies = [
     "llm-lmstudio>=0.2.1",
     "llm-sentence-transformers>=0.3.2",
     "llvmlite>=0.46.0",
-    "marimo>=0.19.6",
     "matplotlib>=3.10.8",
     "nbformat>=5.10.4",
     "numba>=0.63.1",
-    "openai>=2.16.0",
+    "openai>=2.17.0",
     "pandas>=3.0.0",
     "plotly>=6.5.2",
     "pynndescent>=0.6.0",
-    "ruff>=0.14.14",
+    "ruff>=0.15.0",
     "sentence-transformers>=5.2.2",
     "tiktoken>=0.12.0",
-    "tqdm>=4.67.1",
+    "tqdm>=4.67.3",
     "umap-learn>=0.5.11",
 ]
 
+[project.scripts]
+rag = "rag_cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["."]
+only-include = ["rag_pipeline.py", "rag_cli.py"]
+
 [dependency-groups]
 dev = [
-    "ipykernel>=7.1.0",
+    "ipykernel>=7.2.0",
 ]
