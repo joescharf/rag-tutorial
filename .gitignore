@@ -13,3 +13,4 @@ output/
 
 # Added by ggshield
 .cache_ggshield
+.DS_Store
